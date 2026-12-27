@@ -1,6 +1,0 @@
-{
-  "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "release-kit-studio",
-  "main": "./index.js",
-  "compatibility_date": "2026-12-27"
-}

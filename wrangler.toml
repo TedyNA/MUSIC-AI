@@ -1,0 +1,9 @@
+name = "soundon-music-studio"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+
+[observability]
+enabled = true
+
+# Set secret via CLI:
+# npx wrangler secret put GEMINI_API_KEY
