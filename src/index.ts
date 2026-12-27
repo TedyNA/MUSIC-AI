@@ -7,7 +7,7 @@ export interface Env {
 
 interface ReleaseInput {
   artistName: string;
-  trackTitle: string;
+  trackTitle?: string;
   labelName?: string;
   presetMode?: "phonk_funk_155" | "phonk_variants" | "custom";
   genre: string;
@@ -72,16 +72,17 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
     return jsonResponse({ error: "Invalid JSON request body." }, 400);
   }
 
-  if (!body.artistName?.trim() || !body.trackTitle?.trim() || !body.genre?.trim()) {
-    return jsonResponse({ error: "artistName, trackTitle, and genre are required." }, 400);
+  if (!body.artistName?.trim() || !body.genre?.trim()) {
+    return jsonResponse({ error: "artistName and genre are required." }, 400);
   }
 
   const mode = body.presetMode || "phonk_funk_155";
+  const effectiveTitle = body.trackTitle?.trim() || "Untitled Track (Pending Final Title)";
   const basePrompt =
     mode === "custom" && body.customBasePrompt?.trim()
       ? body.customBasePrompt.trim()
       : mode === "phonk_variants"
-        ? `${BASE_PHONK_FUNK_PROMPT}\n\nVariation directive: explore a sibling sub-genre angle while preserving original hooks, no vocals, and strict SoundOn compliance.`
+        ? `${BASE_PHONK_FUNK_PROMPT}\n\nVariation directive: explore a sibling running sub-genre angle while preserving original hooks, no vocals, and strict SoundOn compliance.`
         : BASE_PHONK_FUNK_PROMPT;
 
   const userPayload = `
@@ -91,14 +92,17 @@ ${basePrompt}
 
 Release Metadata:
 - Artist Name: ${body.artistName.trim()}
-- Track / Release Title: ${body.trackTitle.trim()}
+- Track / Release Title: ${effectiveTitle}
 - Label Name: ${body.labelName?.trim() || "Independent"}
 - Genre / Target Style: ${body.genre.trim()}
 - Mood: ${body.mood?.trim() || "Dark and driven"}
 - Tempo / BPM: ${body.bpm?.trim() || (mode === "custom" ? "Match genre" : "155 BPM (4/4)")}
 - Additional Notes: ${body.notes?.trim() || "None"}
 
-Generate JSON matching the schema with strict SoundOn compliance (audio >= 128 kbps, Canva cover 3000x3000 px square .jpg, zero extra text/logos/handles/ads, YouTube post in English).
+Generate JSON matching the schema with strict SoundOn compliance:
+- Audio bitrate >= 128 kbps (recommend 320 kbps / WAV master).
+- Canva cover: 3000x3000 px square .jpg (within 1400x1400 to 6000x6000 px), zero extra text, zero logos/handles/contact info/ads.
+- YouTube post: 100% in English.
 `;
 
   const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
@@ -153,101 +157,245 @@ const HTML_PAGE = `<!doctype html>
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>SoundOn Release Studio</title>
+  <title>SoundOn Release Studio — Music, Cover & YouTube Generator</title>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; max-width: 960px; margin: 2rem auto; padding: 0 1rem; background: #0f1115; color: #e6e8ee; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem; }
-    label { display: block; font-size: 0.85rem; color: #a8b0c0; margin-bottom: 0.25rem; }
-    input, select, textarea, button { width: 100%; box-sizing: border-box; padding: 0.65rem; border-radius: 8px; border: 1px solid #2b3140; background: #171b22; color: #fff; }
-    button { cursor: pointer; font-weight: 600; }
-    .btn-primary { margin-top: 1rem; background: #2563eb; border: none; padding: 0.8rem; }
-    .btn-copy { width: auto; padding: 0.35rem 0.7rem; font-size: 0.8rem; background: #232a38; border: 1px solid #3a4458; }
-    .card { margin-top: 1.25rem; padding: 1rem; border-radius: 10px; background: #171b22; border: 1px solid #2b3140; }
-    .card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
-    pre { white-space: pre-wrap; word-break: break-word; background: #0f1115; padding: 0.75rem; border-radius: 8px; border: 1px solid #242a37; margin: 0.5rem 0; }
-    .badge { display: inline-block; padding: 0.2rem 0.55rem; border-radius: 999px; background: #163227; color: #6ee7b7; font-size: 0.78rem; margin-right: 0.35rem; }
-    .history-item { display: flex; justify-content: space-between; align-items: center; padding: 0.5rem 0; border-bottom: 1px solid #242a37; font-size: 0.9rem; }
+    :root {
+      --bg: #0b0e14;
+      --surface: #121722;
+      --surface-2: #182030;
+      --border: #263147;
+      --text: #eef2f9;
+      --muted: #9aa7bd;
+      --accent: #4f8cff;
+      --accent-2: #22c55e;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #152036 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.55;
+    }
+    .container { max-width: 1060px; margin: 0 auto; padding: 0 1.25rem 4rem; }
+    header.nav {
+      display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+      padding: 1.25rem 0; border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .brand { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.2px; display: flex; align-items: center; gap: 0.5rem; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-2); }
+    .nav-links { display: flex; gap: 1rem; font-size: 0.9rem; color: var(--muted); }
+    .nav-links a { color: inherit; text-decoration: none; }
+    .nav-links a:hover { color: var(--text); }
+
+    .hero { padding: 3rem 0 1.75rem; text-align: center; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 0.45rem;
+      padding: 0.35rem 0.85rem; border-radius: 999px;
+      background: rgba(79, 140, 255, 0.14); border: 1px solid rgba(79, 140, 255, 0.35);
+      color: #b7d0ff; font-size: 0.82rem; font-weight: 600;
+    }
+    h1 { font-size: clamp(2rem, 4.5vw, 3.1rem); line-height: 1.12; margin: 1rem auto 0.75rem; max-width: 780px; }
+    .hero p { color: var(--muted); max-width: 680px; margin: 0 auto 1.5rem; font-size: 1.02rem; }
+    .hero-actions { display: flex; justify-content: center; gap: 0.75rem; flex-wrap: wrap; }
+
+    .features {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 0.85rem; margin: 1.5rem 0 2.25rem;
+    }
+    .feat {
+      background: rgba(18, 23, 34, 0.85); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1rem;
+    }
+    .feat strong { display: block; font-size: 0.95rem; margin-bottom: 0.25rem; }
+    .feat span { color: var(--muted); font-size: 0.86rem; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 1.35rem; margin-top: 1.25rem;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.25);
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.65rem;
+    }
+    .card-head h2, .card-head h3 { margin: 0; font-size: 1.08rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.85rem; }
+    label { display: block; font-size: 0.84rem; color: var(--muted); margin-bottom: 0.3rem; }
+    input, select, textarea {
+      width: 100%; padding: 0.72rem 0.85rem; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      font-size: 0.94rem;
+    }
+    input:focus, select:focus, textarea:focus { outline: 2px solid rgba(79, 140, 255, 0.45); border-color: var(--accent); }
+    button {
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      border-radius: 10px; padding: 0.68rem 1rem; font-weight: 600; cursor: pointer;
+      transition: transform 0.06s ease, background 0.15s ease;
+    }
+    button:hover { background: #222d42; }
+    button:active { transform: scale(0.99); }
+    .btn-primary {
+      background: linear-gradient(135deg, #4f8cff, #2563eb); border: none;
+      padding: 0.85rem 1.25rem; font-size: 0.98rem;
+    }
+    .btn-primary:hover { filter: brightness(1.06); }
+    .btn-accent { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    .btn-sm { padding: 0.4rem 0.75rem; font-size: 0.82rem; }
+
+    .step-banner {
+      display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: flex-end;
+      background: rgba(79, 140, 255, 0.09); border: 1px solid rgba(79, 140, 255, 0.3);
+      border-radius: 12px; padding: 0.95rem; margin-bottom: 1rem;
+    }
+    .step-banner .field { flex: 1 1 240px; }
+    pre {
+      white-space: pre-wrap; word-break: break-word;
+      background: var(--bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 0.9rem; margin: 0.4rem 0 0.85rem;
+      font-size: 0.9rem;
+    }
+    ul.checklist { margin: 0.5rem 0 0; padding-left: 1.2rem; color: #b7f7cc; font-size: 0.9rem; }
+    .history-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
+      padding: 0.65rem 0; border-bottom: 1px solid rgba(255,255,255,0.06); font-size: 0.9rem;
+    }
+    .history-row:last-child { border-bottom: none; }
+    footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 2.5rem; }
   </style>
 </head>
 <body>
-  <h1>SoundOn Release Studio</h1>
-  <p>
-    <span class="badge">Audio ≥ 128 kbps</span>
-    <span class="badge">Cover 3000×3000 JPG</span>
-    <span class="badge">No Extra Text/Logos</span>
-    <span class="badge">YouTube EN</span>
-  </p>
+  <div class="container">
+    <header class="nav">
+      <div class="brand"><span class="dot"></span> SoundOn Release Studio</div>
+      <nav class="nav-links">
+        <a href="#studio">Studio</a>
+        <a href="#rules">SoundOn Rules</a>
+        <a href="#history">History</a>
+      </nav>
+    </header>
 
-  <form id="releaseForm" class="card">
-    <div class="grid">
-      <div><label>Artist Name *</label><input name="artistName" required placeholder="e.g. Nova Drift" /></div>
-      <div><label>Track / Release Title *</label><input name="trackTitle" required placeholder="e.g. Midnight Horizon" /></div>
-      <div><label>Label Name</label><input name="labelName" placeholder="e.g. Independent" /></div>
-      <div>
-        <label>Preset Mode</label>
-        <select name="presetMode" id="presetMode">
-          <option value="phonk_funk_155" selected>Phonk-Funk 155 BPM (Default)</option>
-          <option value="phonk_variants">Phonk-Funk Sibling / Variant</option>
-          <option value="custom">Custom Base Prompt / Other Genre</option>
-        </select>
+    <section class="hero">
+      <span class="pill">Google Flow Music · Canva Cover · YouTube EN</span>
+      <h1>Generate music prompts first, add your final track title after.</h1>
+      <p>Built for Cloudflare Workers + Gemini API with built-in SoundOn compliance: audio bitrate ≥ 128 kbps, square JPG cover art (3000×3000 px recommended), zero extra text/logos/ads, and English YouTube metadata.</p>
+      <div class="hero-actions">
+        <a href="#studio"><button class="btn-primary">Start Generating</button></a>
       </div>
-      <div><label>Genre / Sub-focus *</label><input name="genre" required value="Instrumental Phonk-Funk" /></div>
-      <div><label>Mood</label><input name="mood" value="Dark and driven" /></div>
-      <div><label>BPM / Tempo</label><input name="bpm" value="155 BPM (4/4)" /></div>
-    </div>
+    </section>
 
-    <div id="customPromptBox" style="display:none; margin-top:0.75rem;">
-      <label>Custom Base Music Prompt (Optional — overrides Phonk-Funk template)</label>
-      <textarea name="customBasePrompt" rows="4" placeholder="Paste your new genre prompt here..."></textarea>
-    </div>
+    <section class="features" id="rules">
+      <div class="feat"><strong>Audio ≥ 128 kbps</strong><span>Defaults to 155 BPM instrumental Phonk-Funk preset; supports custom prompts.</span></div>
+      <div class="feat"><strong>Square JPG Cover</strong><span>1400×1400 to 6000×6000 px (3000×3000 px ideal), crisp & unpixelated.</span></div>
+      <div class="feat"><strong>Zero Extra Text / Logos</strong><span>Blocks unapproved text, brand logos, social handles, contact info, or ads.</span></div>
+      <div class="feat"><strong>2-Step Title Workflow</strong><span>Generate audio prompts first, then inject final track title locally or regenerate.</span></div>
+    </section>
 
-    <div style="margin-top:0.75rem;">
-      <label>Additional Notes</label>
-      <textarea name="notes" rows="2" placeholder="No vocals, strong cowbell hook, running workout..."></textarea>
-    </div>
-    <button id="submitBtn" class="btn-primary" type="submit">Generate SoundOn Prompts & YouTube Post</button>
-  </form>
+    <section id="studio" class="card">
+      <div class="card-head">
+        <h2>Step 1 — Release & Music Prompt Setup</h2>
+        <span style="color:var(--muted);font-size:0.84rem;">Track Title is optional until audio is ready</span>
+      </div>
+      <form id="releaseForm">
+        <div class="grid">
+          <div><label>Artist Name *</label><input name="artistName" required placeholder="e.g. Nova Drift" /></div>
+          <div><label>Track Title (Optional for Step 1)</label><input name="trackTitle" placeholder="Leave blank until audio is generated" /></div>
+          <div><label>Label Name</label><input name="labelName" placeholder="e.g. Independent" /></div>
+          <div>
+            <label>Preset Mode</label>
+            <select name="presetMode" id="presetMode">
+              <option value="phonk_funk_155" selected>Phonk-Funk 155 BPM (Default)</option>
+              <option value="phonk_variants">Phonk-Funk Sibling / Variant</option>
+              <option value="custom">Custom Base Prompt / Other Genre</option>
+            </select>
+          </div>
+          <div><label>Genre / Sub-focus *</label><input name="genre" required value="Instrumental Phonk-Funk" /></div>
+          <div><label>Mood</label><input name="mood" value="Dark and driven" /></div>
+          <div><label>BPM / Tempo</label><input name="bpm" value="155 BPM (4/4)" /></div>
+        </div>
 
-  <div id="result" style="display:none;">
-    <div class="card">
-      <div class="card-head"><h3>Google Flow Music Prompt</h3><button class="btn-copy" data-copy="flowPrompt">Copy</button></div>
-      <pre id="flowPrompt"></pre>
-      <div class="card-head" style="margin-top:0.75rem;"><strong>Style Refinements</strong><button class="btn-copy" data-copy="flowRefinements">Copy</button></div>
-      <pre id="flowRefinements"></pre>
-      <pre id="audioNotes"></pre>
-    </div>
+        <div id="customPromptBox" style="display:none;margin-top:0.85rem;">
+          <label>Custom Base Music Prompt (Overrides Phonk-Funk template)</label>
+          <textarea name="customBasePrompt" rows="4" placeholder="Paste your new genre prompt here..."></textarea>
+        </div>
 
-    <div class="card">
-      <div class="card-head"><h3>Canva Cover Prompt</h3><button class="btn-copy" data-copy="canvaPrompt">Copy</button></div>
-      <pre id="canvaPrompt"></pre>
-      <div class="card-head" style="margin-top:0.75rem;"><strong>Negative Prompt</strong><button class="btn-copy" data-copy="canvaNeg">Copy</button></div>
-      <pre id="canvaNeg"></pre>
-      <ul id="checklist"></ul>
-    </div>
+        <div style="margin-top:0.85rem;">
+          <label>Additional Notes</label>
+          <textarea name="notes" rows="2" placeholder="Running mix, dynamic breakdown, no vocals..."></textarea>
+        </div>
 
-    <div class="card">
-      <div class="card-head"><h3>YouTube Post (English)</h3><button class="btn-copy" data-copy="ytOut">Copy All</button></div>
-      <pre id="ytOut"></pre>
-    </div>
-  </div>
+        <button id="submitBtn" class="btn-primary" style="width:100%;margin-top:1rem;" type="submit">
+          Generate Flow Music Prompt & Draft Kit
+        </button>
+      </form>
+    </section>
 
-  <div class="card">
-    <h3>Recent Generations (Local)</h3>
-    <div id="historyList"></div>
+    <section id="result" style="display:none;">
+      <div class="card">
+        <div class="card-head">
+          <h2>Step 2 — Finalize Track Title (Post-Audio)</h2>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <button class="btn-sm" id="exportJsonBtn">Export JSON</button>
+            <button class="btn-sm" id="exportTxtBtn">Export TXT</button>
+          </div>
+        </div>
+        <div class="step-banner">
+          <div class="field">
+            <label>Final Track Title (exact match with SoundOn metadata)</label>
+            <input id="finalTitleInput" placeholder="Enter final song title after Flow Music output..." />
+          </div>
+          <button class="btn-accent" id="applyLocalBtn" type="button">Apply Title (Instant, 0 Token)</button>
+          <button id="regenWithTitleBtn" type="button">Regenerate Cover & YT</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Google Flow Music Prompt</h3><button class="btn-sm" data-copy="flowPrompt">Copy</button></div>
+        <pre id="flowPrompt"></pre>
+        <div class="card-head"><h3>Style Control Refinements</h3><button class="btn-sm" data-copy="flowRefinements">Copy</button></div>
+        <pre id="flowRefinements"></pre>
+        <pre id="audioNotes"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>Canva Cover Prompt (Square JPG, No Extra Text/Logos)</h3><button class="btn-sm" data-copy="canvaPrompt">Copy</button></div>
+        <pre id="canvaPrompt"></pre>
+        <div class="card-head"><h3>Negative Prompt</h3><button class="btn-sm" data-copy="canvaNeg">Copy</button></div>
+        <pre id="canvaNeg"></pre>
+        <ul class="checklist" id="checklist"></ul>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>YouTube Post (English)</h3><button class="btn-sm" data-copy="ytOut">Copy All</button></div>
+        <pre id="ytOut"></pre>
+      </div>
+    </section>
+
+    <section id="history" class="card">
+      <div class="card-head"><h3>Recent Generations (Local Browser)</h3><button class="btn-sm" id="clearHistoryBtn">Clear</button></div>
+      <div id="historyList"></div>
+    </section>
+
+    <footer>SoundOn Release Studio · Cloudflare Workers + Gemini API</footer>
   </div>
 
   <script>
+    const STORAGE_KEY = "soundon_release_history_v2";
     const form = document.getElementById("releaseForm");
-    const btn = document.getElementById("submitBtn");
+    const submitBtn = document.getElementById("submitBtn");
     const presetMode = document.getElementById("presetMode");
     const customBox = document.getElementById("customPromptBox");
-    const STORAGE_KEY = "soundon_studio_history_v1";
+    const finalTitleInput = document.getElementById("finalTitleInput");
+
+    let lastMeta = null;
+    let lastResult = null;
 
     presetMode.addEventListener("change", () => {
       customBox.style.display = presetMode.value === "custom" ? "block" : "none";
     });
 
-    async function copyText(text, buttonEl) {
+    async function copyText(text, btn) {
       try {
         await navigator.clipboard.writeText(text);
       } catch {
@@ -258,48 +406,53 @@ const HTML_PAGE = `<!doctype html>
         document.execCommand("copy");
         ta.remove();
       }
-      const prev = buttonEl.textContent;
-      buttonEl.textContent = "Copied!";
-      setTimeout(() => (buttonEl.textContent = prev), 1200);
+      const orig = btn.textContent;
+      btn.textContent = "Copied!";
+      setTimeout(() => (btn.textContent = orig), 1200);
     }
 
     document.addEventListener("click", (e) => {
-      const target = e.target.closest("[data-copy]");
-      if (!target) return;
-      const el = document.getElementById(target.dataset.copy);
-      if (el) copyText(el.textContent || "", target);
+      const btn = e.target.closest("[data-copy]");
+      if (!btn) return;
+      const el = document.getElementById(btn.dataset.copy);
+      if (el) copyText(el.textContent || "", btn);
     });
 
+    function formatYtText(yt) {
+      return (
+        "Title: " + (yt.title || "") + "\n\n" +
+        "Description:\n" + (yt.description || "") + "\n\n" +
+        "Chapters:\n" + (yt.chapters || []).join("\n") + "\n\n" +
+        "Tags: " + (yt.tags || []).join(", ")
+      );
+    }
+
     function renderOutput(data) {
+      lastResult = data;
       document.getElementById("flowPrompt").textContent = data.google_flow_music_prompt || "";
-      document.getElementById("flowRefinements").textContent = (data.flow_style_refinements || []).map((r, i) => (i + 1) + ". " + r).join("\\n");
+      document.getElementById("flowRefinements").textContent = (data.flow_style_refinements || [])
+        .map((r, i) => (i + 1) + ". " + r).join("\n");
       document.getElementById("audioNotes").textContent = data.audio_compliance_notes || "";
       document.getElementById("canvaPrompt").textContent = data.canva_cover_prompt || "";
       document.getElementById("canvaNeg").textContent = data.canva_negative_prompt || "";
 
       const ul = document.getElementById("checklist");
       ul.innerHTML = "";
-      (data.cover_compliance_checklist || []).forEach(item => {
+      (data.cover_compliance_checklist || []).forEach((item) => {
         const li = document.createElement("li");
         li.textContent = item;
         ul.appendChild(li);
       });
 
-      const yt = data.youtube_post || {};
-      document.getElementById("ytOut").textContent =
-        "Title: " + (yt.title || "") + "\\n\\n" +
-        "Description:\\n" + (yt.description || "") + "\\n\\n" +
-        "Chapters:\\n" + (yt.chapters || []).join("\\n") + "\\n\\n" +
-        "Tags: " + (yt.tags || []).join(", ");
-
+      document.getElementById("ytOut").textContent = formatYtText(data.youtube_post || {});
       document.getElementById("result").style.display = "block";
+      document.getElementById("result").scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
-    function saveAndRenderHistory(meta, data) {
+    function saveHistory(meta, data) {
       const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
       list.unshift({ id: Date.now(), meta, data });
-      const trimmed = list.slice(0, 10);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 12)));
       renderHistory();
     }
 
@@ -307,44 +460,126 @@ const HTML_PAGE = `<!doctype html>
       const container = document.getElementById("historyList");
       const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
       if (!list.length) {
-        container.innerHTML = "<p style='color:#8e96a8'>No saved runs yet.</p>";
+        container.innerHTML = "<p style='color:var(--muted);margin:0'>No saved runs yet.</p>";
         return;
       }
       container.innerHTML = "";
-      list.forEach(item => {
+      list.forEach((item) => {
         const row = document.createElement("div");
-        row.className = "history-item";
-        row.innerHTML = "<span><strong>" + item.meta.trackTitle + "</strong> — " + item.meta.artistName + " (" + item.meta.genre + ")</span>";
+        row.className = "history-row";
+        const title = item.meta.trackTitle || "Untitled Track";
+        row.innerHTML = "<span><strong>" + title + "</strong> · " + item.meta.artistName + " (" + item.meta.genre + ")</span>";
         const loadBtn = document.createElement("button");
-        loadBtn.className = "btn-copy";
+        loadBtn.className = "btn-sm";
         loadBtn.textContent = "Load";
-        loadBtn.onclick = () => renderOutput(item.data);
+        loadBtn.onclick = () => {
+          lastMeta = item.meta;
+          finalTitleInput.value = item.meta.trackTitle || "";
+          renderOutput(item.data);
+        };
         row.appendChild(loadBtn);
         container.appendChild(row);
       });
     }
 
+    async function callGenerate(payload) {
+      const res = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Request failed");
+      return data;
+    }
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
-      btn.disabled = true;
-      btn.textContent = "Generating...";
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Generating...";
       const payload = Object.fromEntries(new FormData(form).entries());
       try {
-        const res = await fetch("/api/generate", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Request failed");
+        const data = await callGenerate(payload);
+        lastMeta = payload;
+        finalTitleInput.value = payload.trackTitle || "";
         renderOutput(data);
-        saveAndRenderHistory(payload, data);
+        saveHistory(payload, data);
       } catch (err) {
         alert(err.message);
       } finally {
-        btn.disabled = false;
-        btn.textContent = "Generate SoundOn Prompts & YouTube Post";
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Generate Flow Music Prompt & Draft Kit";
       }
+    });
+
+    document.getElementById("applyLocalBtn").addEventListener("click", () => {
+      const newTitle = finalTitleInput.value.trim();
+      if (!lastResult || !newTitle) return;
+      const oldTitle = (lastMeta?.trackTitle || "").trim();
+      const cloned = JSON.parse(JSON.stringify(lastResult));
+      const replaceFn = (str) => (oldTitle ? str.replaceAll(oldTitle, newTitle) : str);
+
+      cloned.canva_cover_prompt = replaceFn(cloned.canva_cover_prompt || "");
+      if (cloned.youtube_post) {
+        cloned.youtube_post.title = oldTitle
+          ? replaceFn(cloned.youtube_post.title || "")
+          : newTitle + " — " + (cloned.youtube_post.title || "");
+        cloned.youtube_post.description = oldTitle
+          ? replaceFn(cloned.youtube_post.description || "")
+          : "Track: " + newTitle + "\n\n" + (cloned.youtube_post.description || "");
+      }
+      lastMeta = { ...(lastMeta || {}), trackTitle: newTitle };
+      renderOutput(cloned);
+      saveHistory(lastMeta, cloned);
+    });
+
+    document.getElementById("regenWithTitleBtn").addEventListener("click", async () => {
+      const newTitle = finalTitleInput.value.trim();
+      if (!lastMeta || !newTitle) return;
+      const payload = { ...lastMeta, trackTitle: newTitle };
+      const data = await callGenerate(payload);
+      lastMeta = payload;
+      renderOutput(data);
+      saveHistory(payload, data);
+    });
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    document.getElementById("exportJsonBtn").addEventListener("click", () => {
+      if (!lastResult) return;
+      const slug = (lastMeta?.trackTitle || "release").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      downloadFile(slug + "-soundon.json", JSON.stringify({ meta: lastMeta, output: lastResult }, null, 2), "application/json");
+    });
+
+    document.getElementById("exportTxtBtn").addEventListener("click", () => {
+      if (!lastResult) return;
+      const slug = (lastMeta?.trackTitle || "release").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+      const txt = [
+        "=== GOOGLE FLOW MUSIC PROMPT ===",
+        lastResult.google_flow_music_prompt,
+        "\n=== STYLE REFINEMENTS ===",
+        (lastResult.flow_style_refinements || []).join("\n"),
+        "\n=== CANVA COVER PROMPT ===",
+        lastResult.canva_cover_prompt,
+        "\n=== NEGATIVE PROMPT ===",
+        lastResult.canva_negative_prompt,
+        "\n=== YOUTUBE POST (EN) ===",
+        formatYtText(lastResult.youtube_post || {})
+      ].join("\n");
+      downloadFile(slug + "-soundon.txt", txt, "text/plain;charset=utf-8");
+    });
+
+    document.getElementById("clearHistoryBtn").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_KEY);
+      renderHistory();
     });
 
     renderHistory();
