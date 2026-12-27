@@ -51,18 +51,54 @@ const RESPONSE_SCHEMA = {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/health") {
+      return jsonResponse({
+        ok: true,
+        hasKey: Boolean(env.GEMINI_API_KEY),
+        model: env.GEMINI_MODEL || "gemini-3.5-flash-lite"
+      });
+    }
+
     if (url.pathname === "/api/generate" && request.method === "POST") {
       return handleGenerate(request, env);
     }
+
     return new Response(HTML_PAGE, {
-      headers: { "content-type": "text/html; charset=utf-8" }
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store"
+      }
     });
   }
 };
 
+async function callGemini(model: string, apiKey: string, userPayload: string): Promise<Response> {
+  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  return fetch(geminiUrl, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-goog-api-key": apiKey
+    },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: SOUNDON_SYSTEM_PROMPT }] },
+      contents: [{ role: "user", parts: [{ text: userPayload }] }],
+      generationConfig: {
+        temperature: 0.75,
+        responseMimeType: "application/json",
+        responseSchema: RESPONSE_SCHEMA
+      }
+    })
+  });
+}
+
 async function handleGenerate(request: Request, env: Env): Promise<Response> {
   if (!env.GEMINI_API_KEY) {
-    return jsonResponse({ error: "GEMINI_API_KEY is not configured in Worker secrets." }, 500);
+    return jsonResponse(
+      { error: "GEMINI_API_KEY is not configured in Worker secrets." },
+      500
+    );
   }
 
   let body: ReleaseInput;
@@ -105,29 +141,24 @@ Generate JSON matching the schema with strict SoundOn compliance:
 - YouTube post: 100% in English.
 `;
 
-  const model = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
-  const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const primaryModel = env.GEMINI_MODEL || "gemini-3.5-flash-lite";
+  let usedModel = primaryModel;
+  let geminiRes = await callGemini(primaryModel, env.GEMINI_API_KEY, userPayload);
 
-  const geminiRes = await fetch(geminiUrl, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-goog-api-key": env.GEMINI_API_KEY
-    },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: SOUNDON_SYSTEM_PROMPT }] },
-      contents: [{ role: "user", parts: [{ text: userPayload }] }],
-      generationConfig: {
-        temperature: 0.75,
-        responseMimeType: "application/json",
-        responseSchema: RESPONSE_SCHEMA
-      }
-    })
-  });
+  if (geminiRes.status === 404 && !env.GEMINI_MODEL) {
+    usedModel = "gemini-2.5-flash";
+    geminiRes = await callGemini(usedModel, env.GEMINI_API_KEY, userPayload);
+  }
 
   if (!geminiRes.ok) {
     const errText = await geminiRes.text();
-    return jsonResponse({ error: "Gemini API error", details: errText }, 502);
+    return jsonResponse(
+      {
+        error: `Gemini API error (${geminiRes.status}) on model ${usedModel}`,
+        details: errText
+      },
+      502
+    );
   }
 
   const data = await geminiRes.json<{
@@ -139,7 +170,8 @@ Generate JSON matching the schema with strict SoundOn compliance:
   }
 
   try {
-    return jsonResponse(JSON.parse(rawText), 200);
+    const parsed = JSON.parse(rawText);
+    return jsonResponse({ ...parsed, _meta: { model: usedModel } }, 200);
   } catch {
     return jsonResponse({ error: "Failed to parse Gemini JSON output.", raw: rawText }, 502);
   }
@@ -148,7 +180,10 @@ Generate JSON matching the schema with strict SoundOn compliance:
 function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload, null, 2), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" }
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store"
+    }
   });
 }
 
@@ -168,6 +203,7 @@ const HTML_PAGE = `<!doctype html>
       --muted: #9aa7bd;
       --accent: #4f8cff;
       --accent-2: #22c55e;
+      --danger: #ef4444;
       --radius: 14px;
     }
     * { box-sizing: border-box; }
@@ -183,26 +219,25 @@ const HTML_PAGE = `<!doctype html>
       display: flex; justify-content: space-between; align-items: center; gap: 1rem;
       padding: 1.25rem 0; border-bottom: 1px solid rgba(255,255,255,0.06);
     }
-    .brand { font-weight: 700; font-size: 1.05rem; letter-spacing: 0.2px; display: flex; align-items: center; gap: 0.5rem; }
+    .brand { font-weight: 700; font-size: 1.05rem; display: flex; align-items: center; gap: 0.5rem; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-2); }
     .nav-links { display: flex; gap: 1rem; font-size: 0.9rem; color: var(--muted); }
     .nav-links a { color: inherit; text-decoration: none; }
     .nav-links a:hover { color: var(--text); }
 
-    .hero { padding: 3rem 0 1.75rem; text-align: center; }
+    .hero { padding: 2.75rem 0 1.5rem; text-align: center; }
     .pill {
       display: inline-flex; align-items: center; gap: 0.45rem;
       padding: 0.35rem 0.85rem; border-radius: 999px;
       background: rgba(79, 140, 255, 0.14); border: 1px solid rgba(79, 140, 255, 0.35);
       color: #b7d0ff; font-size: 0.82rem; font-weight: 600;
     }
-    h1 { font-size: clamp(2rem, 4.5vw, 3.1rem); line-height: 1.12; margin: 1rem auto 0.75rem; max-width: 780px; }
-    .hero p { color: var(--muted); max-width: 680px; margin: 0 auto 1.5rem; font-size: 1.02rem; }
-    .hero-actions { display: flex; justify-content: center; gap: 0.75rem; flex-wrap: wrap; }
+    h1 { font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.12; margin: 1rem auto 0.75rem; max-width: 780px; }
+    .hero p { color: var(--muted); max-width: 680px; margin: 0 auto 1.4rem; font-size: 1.02rem; }
 
     .features {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 0.85rem; margin: 1.5rem 0 2.25rem;
+      gap: 0.85rem; margin: 1.25rem 0 2rem;
     }
     .feat {
       background: rgba(18, 23, 34, 0.85); border: 1px solid var(--border);
@@ -232,22 +267,29 @@ const HTML_PAGE = `<!doctype html>
     button {
       border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
       border-radius: 10px; padding: 0.68rem 1rem; font-weight: 600; cursor: pointer;
-      transition: transform 0.06s ease, background 0.15s ease;
     }
-    button:hover { background: #222d42; }
-    button:active { transform: scale(0.99); }
+    button:hover:not(:disabled) { background: #222d42; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-primary {
       background: linear-gradient(135deg, #4f8cff, #2563eb); border: none;
       padding: 0.85rem 1.25rem; font-size: 0.98rem;
     }
-    .btn-primary:hover { filter: brightness(1.06); }
     .btn-accent { background: rgba(34, 197, 94, 0.16); border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
     .btn-sm { padding: 0.4rem 0.75rem; font-size: 0.82rem; }
+
+    .status-box {
+      display: none; margin-top: 0.9rem; padding: 0.8rem 1rem;
+      border-radius: 10px; font-size: 0.9rem; border: 1px solid var(--border);
+      background: var(--surface-2); white-space: pre-wrap; word-break: break-word;
+    }
+    .status-box.info { display: block; border-color: rgba(79, 140, 255, 0.45); color: #c7dcff; }
+    .status-box.ok { display: block; border-color: rgba(34, 197, 94, 0.45); color: #a7f3d0; }
+    .status-box.err { display: block; border-color: rgba(239, 68, 68, 0.55); color: #fecaca; background: rgba(127, 29, 29, 0.25); }
 
     .step-banner {
       display: flex; flex-wrap: wrap; gap: 0.65rem; align-items: flex-end;
       background: rgba(79, 140, 255, 0.09); border: 1px solid rgba(79, 140, 255, 0.3);
-      border-radius: 12px; padding: 0.95rem; margin-bottom: 1rem;
+      border-radius: 12px; padding: 0.95rem;
     }
     .step-banner .field { flex: 1 1 240px; }
     pre {
@@ -279,10 +321,7 @@ const HTML_PAGE = `<!doctype html>
     <section class="hero">
       <span class="pill">Google Flow Music · Canva Cover · YouTube EN</span>
       <h1>Generate music prompts first, add your final track title after.</h1>
-      <p>Built for Cloudflare Workers + Gemini API with built-in SoundOn compliance: audio bitrate ≥ 128 kbps, square JPG cover art (3000×3000 px recommended), zero extra text/logos/ads, and English YouTube metadata.</p>
-      <div class="hero-actions">
-        <a href="#studio"><button class="btn-primary">Start Generating</button></a>
-      </div>
+      <p>Cloudflare Workers + Gemini API with SoundOn compliance: audio ≥ 128 kbps, square JPG cover (3000×3000 px recommended), zero extra text/logos/ads, and English YouTube metadata.</p>
     </section>
 
     <section class="features" id="rules">
@@ -295,7 +334,7 @@ const HTML_PAGE = `<!doctype html>
     <section id="studio" class="card">
       <div class="card-head">
         <h2>Step 1 — Release & Music Prompt Setup</h2>
-        <span style="color:var(--muted);font-size:0.84rem;">Track Title is optional until audio is ready</span>
+        <button class="btn-sm" id="checkHealthBtn" type="button">Check Worker Health</button>
       </div>
       <form id="releaseForm">
         <div class="grid">
@@ -328,6 +367,7 @@ const HTML_PAGE = `<!doctype html>
         <button id="submitBtn" class="btn-primary" style="width:100%;margin-top:1rem;" type="submit">
           Generate Flow Music Prompt & Draft Kit
         </button>
+        <div id="statusBox" class="status-box" role="status" aria-live="polite"></div>
       </form>
     </section>
 
@@ -336,8 +376,8 @@ const HTML_PAGE = `<!doctype html>
         <div class="card-head">
           <h2>Step 2 — Finalize Track Title (Post-Audio)</h2>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
-            <button class="btn-sm" id="exportJsonBtn">Export JSON</button>
-            <button class="btn-sm" id="exportTxtBtn">Export TXT</button>
+            <button class="btn-sm" id="exportJsonBtn" type="button">Export JSON</button>
+            <button class="btn-sm" id="exportTxtBtn" type="button">Export TXT</button>
           </div>
         </div>
         <div class="step-banner">
@@ -351,29 +391,29 @@ const HTML_PAGE = `<!doctype html>
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>Google Flow Music Prompt</h3><button class="btn-sm" data-copy="flowPrompt">Copy</button></div>
+        <div class="card-head"><h3>Google Flow Music Prompt</h3><button class="btn-sm" type="button" data-copy="flowPrompt">Copy</button></div>
         <pre id="flowPrompt"></pre>
-        <div class="card-head"><h3>Style Control Refinements</h3><button class="btn-sm" data-copy="flowRefinements">Copy</button></div>
+        <div class="card-head"><h3>Style Control Refinements</h3><button class="btn-sm" type="button" data-copy="flowRefinements">Copy</button></div>
         <pre id="flowRefinements"></pre>
         <pre id="audioNotes"></pre>
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>Canva Cover Prompt (Square JPG, No Extra Text/Logos)</h3><button class="btn-sm" data-copy="canvaPrompt">Copy</button></div>
+        <div class="card-head"><h3>Canva Cover Prompt (Square JPG, No Extra Text/Logos)</h3><button class="btn-sm" type="button" data-copy="canvaPrompt">Copy</button></div>
         <pre id="canvaPrompt"></pre>
-        <div class="card-head"><h3>Negative Prompt</h3><button class="btn-sm" data-copy="canvaNeg">Copy</button></div>
+        <div class="card-head"><h3>Negative Prompt</h3><button class="btn-sm" type="button" data-copy="canvaNeg">Copy</button></div>
         <pre id="canvaNeg"></pre>
         <ul class="checklist" id="checklist"></ul>
       </div>
 
       <div class="card">
-        <div class="card-head"><h3>YouTube Post (English)</h3><button class="btn-sm" data-copy="ytOut">Copy All</button></div>
+        <div class="card-head"><h3>YouTube Post (English)</h3><button class="btn-sm" type="button" data-copy="ytOut">Copy All</button></div>
         <pre id="ytOut"></pre>
       </div>
     </section>
 
     <section id="history" class="card">
-      <div class="card-head"><h3>Recent Generations (Local Browser)</h3><button class="btn-sm" id="clearHistoryBtn">Clear</button></div>
+      <div class="card-head"><h3>Recent Generations (Local Browser)</h3><button class="btn-sm" id="clearHistoryBtn" type="button">Clear</button></div>
       <div id="historyList"></div>
     </section>
 
@@ -381,18 +421,35 @@ const HTML_PAGE = `<!doctype html>
   </div>
 
   <script>
-    const STORAGE_KEY = "soundon_release_history_v2";
+    const STORAGE_KEY = "soundon_release_history_v3";
     const form = document.getElementById("releaseForm");
     const submitBtn = document.getElementById("submitBtn");
     const presetMode = document.getElementById("presetMode");
     const customBox = document.getElementById("customPromptBox");
     const finalTitleInput = document.getElementById("finalTitleInput");
+    const statusBox = document.getElementById("statusBox");
 
     let lastMeta = null;
     let lastResult = null;
 
+    function setStatus(type, msg) {
+      statusBox.className = "status-box " + type;
+      statusBox.textContent = msg;
+    }
+
     presetMode.addEventListener("change", () => {
       customBox.style.display = presetMode.value === "custom" ? "block" : "none";
+    });
+
+    document.getElementById("checkHealthBtn").addEventListener("click", async () => {
+      setStatus("info", "Checking /api/health...");
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        setStatus(data.hasKey ? "ok" : "err", JSON.stringify(data, null, 2));
+      } catch (err) {
+        setStatus("err", "Health check failed: " + (err && err.message ? err.message : String(err)));
+      }
     });
 
     async function copyText(text, btn) {
@@ -446,7 +503,6 @@ const HTML_PAGE = `<!doctype html>
 
       document.getElementById("ytOut").textContent = formatYtText(data.youtube_post || {});
       document.getElementById("result").style.display = "block";
-      document.getElementById("result").scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
     function saveHistory(meta, data) {
@@ -471,6 +527,7 @@ const HTML_PAGE = `<!doctype html>
         row.innerHTML = "<span><strong>" + title + "</strong> · " + item.meta.artistName + " (" + item.meta.genre + ")</span>";
         const loadBtn = document.createElement("button");
         loadBtn.className = "btn-sm";
+        loadBtn.type = "button";
         loadBtn.textContent = "Load";
         loadBtn.onclick = () => {
           lastMeta = item.meta;
@@ -488,8 +545,16 @@ const HTML_PAGE = `<!doctype html>
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload)
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Request failed");
+      const text = await res.text();
+      let data;
+      try {
+        data = JSON.parse(text);
+      } catch {
+        throw new Error("Non-JSON response (" + res.status + "): " + text.slice(0, 300));
+      }
+      if (!res.ok) {
+        throw new Error((data.error || "Request failed") + (data.details ? "\n" + String(data.details).slice(0, 400) : ""));
+      }
       return data;
     }
 
@@ -497,6 +562,7 @@ const HTML_PAGE = `<!doctype html>
       e.preventDefault();
       submitBtn.disabled = true;
       submitBtn.textContent = "Generating...";
+      setStatus("info", "Calling /api/generate -> Gemini API...");
       const payload = Object.fromEntries(new FormData(form).entries());
       try {
         const data = await callGenerate(payload);
@@ -504,8 +570,10 @@ const HTML_PAGE = `<!doctype html>
         finalTitleInput.value = payload.trackTitle || "";
         renderOutput(data);
         saveHistory(payload, data);
+        const modelInfo = data._meta && data._meta.model ? " (model: " + data._meta.model + ")" : "";
+        setStatus("ok", "Generated successfully" + modelInfo + ".");
       } catch (err) {
-        alert(err.message);
+        setStatus("err", err && err.message ? err.message : String(err));
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = "Generate Flow Music Prompt & Draft Kit";
@@ -514,7 +582,10 @@ const HTML_PAGE = `<!doctype html>
 
     document.getElementById("applyLocalBtn").addEventListener("click", () => {
       const newTitle = finalTitleInput.value.trim();
-      if (!lastResult || !newTitle) return;
+      if (!lastResult || !newTitle) {
+        setStatus("err", "Generate a kit first and enter a final track title.");
+        return;
+      }
       const oldTitle = (lastMeta?.trackTitle || "").trim();
       const cloned = JSON.parse(JSON.stringify(lastResult));
       const replaceFn = (str) => (oldTitle ? str.replaceAll(oldTitle, newTitle) : str);
@@ -531,16 +602,32 @@ const HTML_PAGE = `<!doctype html>
       lastMeta = { ...(lastMeta || {}), trackTitle: newTitle };
       renderOutput(cloned);
       saveHistory(lastMeta, cloned);
+      setStatus("ok", "Applied final title locally: " + newTitle);
     });
 
-    document.getElementById("regenWithTitleBtn").addEventListener("click", async () => {
+    const regenBtn = document.getElementById("regenWithTitleBtn");
+    regenBtn.addEventListener("click", async () => {
       const newTitle = finalTitleInput.value.trim();
-      if (!lastMeta || !newTitle) return;
-      const payload = { ...lastMeta, trackTitle: newTitle };
-      const data = await callGenerate(payload);
-      lastMeta = payload;
-      renderOutput(data);
-      saveHistory(payload, data);
+      if (!lastMeta || !newTitle) {
+        setStatus("err", "Generate a kit first and enter a final track title.");
+        return;
+      }
+      regenBtn.disabled = true;
+      regenBtn.textContent = "Regenerating...";
+      setStatus("info", "Regenerating cover & YouTube post with final title...");
+      try {
+        const payload = { ...lastMeta, trackTitle: newTitle };
+        const data = await callGenerate(payload);
+        lastMeta = payload;
+        renderOutput(data);
+        saveHistory(payload, data);
+        setStatus("ok", "Regenerated with title: " + newTitle);
+      } catch (err) {
+        setStatus("err", err && err.message ? err.message : String(err));
+      } finally {
+        regenBtn.disabled = false;
+        regenBtn.textContent = "Regenerate Cover & YT";
+      }
     });
 
     function downloadFile(filename, content, mime) {
