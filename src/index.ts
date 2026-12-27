@@ -41,6 +41,7 @@ function buildHtmlPage(): string {
       --muted: #9aa7bd;
       --accent: #4f8cff;
       --accent-2: #22c55e;
+      --danger: #f87171;
       --radius: 14px;
     }
     * { box-sizing: border-box; }
@@ -62,7 +63,7 @@ function buildHtmlPage(): string {
     .nav-links a { color: inherit; text-decoration: none; }
     .nav-links a:hover { color: var(--text); }
 
-    .hero { padding: 2.75rem 0 1.5rem; text-align: center; }
+    .hero { padding: 2.5rem 0 1.35rem; text-align: center; }
     .pill {
       display: inline-flex; align-items: center; gap: 0.45rem;
       padding: 0.35rem 0.85rem; border-radius: 999px;
@@ -70,7 +71,7 @@ function buildHtmlPage(): string {
       color: #b7d0ff; font-size: 0.82rem; font-weight: 600;
     }
     h1 { font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.12; margin: 1rem auto 0.75rem; max-width: 780px; }
-    .hero p { color: var(--muted); max-width: 700px; margin: 0 auto 1.4rem; font-size: 1.02rem; }
+    .hero p { color: var(--muted); max-width: 700px; margin: 0 auto 1.2rem; font-size: 1.02rem; }
 
     .features {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -132,8 +133,9 @@ function buildHtmlPage(): string {
     }
     .history-row:last-child { border-bottom: none; }
     .toast {
-      margin-top: 0.75rem; font-size: 0.88rem; color: #86efac; min-height: 1.2rem;
+      margin-top: 0.75rem; font-size: 0.9rem; color: #86efac; min-height: 1.25rem;
     }
+    .toast.err { color: var(--danger); font-weight: 600; }
     footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 2.5rem; }
   </style>
 </head>
@@ -166,38 +168,38 @@ function buildHtmlPage(): string {
         <h2>Step 1 — Release & Music Prompt Setup</h2>
         <span style="color:var(--muted);font-size:0.84rem;">Track Title is optional until audio is ready</span>
       </div>
-      <form id="releaseForm">
+      <form id="releaseForm" novalidate>
         <div class="grid">
-          <div><label>Artist Name *</label><input name="artistName" required placeholder="e.g. Nova Drift" /></div>
-          <div><label>Track Title (Optional for Step 1)</label><input name="trackTitle" placeholder="Leave blank until audio is ready" /></div>
-          <div><label>Label Name</label><input name="labelName" placeholder="e.g. Independent" /></div>
+          <div><label for="artistName">Artist Name *</label><input id="artistName" name="artistName" placeholder="e.g. Nova Drift" /></div>
+          <div><label for="trackTitle">Track Title (Optional for Step 1)</label><input id="trackTitle" name="trackTitle" placeholder="Leave blank until audio is ready" /></div>
+          <div><label for="labelName">Label Name</label><input id="labelName" name="labelName" placeholder="e.g. Independent" /></div>
           <div>
-            <label>Preset Mode</label>
+            <label for="presetMode">Preset Mode</label>
             <select name="presetMode" id="presetMode">
               <option value="phonk_funk_155" selected>Phonk-Funk 155 BPM (Default)</option>
               <option value="phonk_variants">Phonk-Funk Sibling / Variant</option>
               <option value="custom">Custom Base Prompt / Other Genre</option>
             </select>
           </div>
-          <div><label>Genre / Sub-focus *</label><input name="genre" required value="Instrumental Phonk-Funk" /></div>
-          <div><label>Mood</label><input name="mood" value="Dark and driven" /></div>
-          <div><label>BPM / Tempo</label><input name="bpm" value="155 BPM (4/4)" /></div>
+          <div><label for="genre">Genre / Sub-focus *</label><input id="genre" name="genre" value="Instrumental Phonk-Funk" /></div>
+          <div><label for="mood">Mood</label><input id="mood" name="mood" value="Dark and driven" /></div>
+          <div><label for="bpm">BPM / Tempo</label><input id="bpm" name="bpm" value="155 BPM (4/4)" /></div>
         </div>
 
         <div id="customPromptBox" style="display:none;margin-top:0.85rem;">
-          <label>Custom Base Music Prompt (Overrides Phonk-Funk template)</label>
-          <textarea name="customBasePrompt" rows="4" placeholder="Paste your new genre prompt here..."></textarea>
+          <label for="customBasePrompt">Custom Base Music Prompt (Overrides Phonk-Funk template)</label>
+          <textarea id="customBasePrompt" name="customBasePrompt" rows="4" placeholder="Paste your new genre prompt here..."></textarea>
         </div>
 
         <div style="margin-top:0.85rem;">
-          <label>Additional Notes</label>
-          <textarea name="notes" rows="2" placeholder="Running mix, dynamic breakdown, no vocals..."></textarea>
+          <label for="notes">Additional Notes</label>
+          <textarea id="notes" name="notes" rows="2" placeholder="Running mix, dynamic breakdown, no vocals..."></textarea>
         </div>
 
-        <button class="btn-primary" style="width:100%;margin-top:1rem;" type="submit">
+        <button id="generateBtn" class="btn-primary" style="width:100%;margin-top:1rem;" type="submit">
           Build Release Kit (Instant)
         </button>
-        <div id="toast" class="toast"></div>
+        <div id="toast" class="toast" role="alert" aria-live="polite"></div>
       </form>
     </section>
 
@@ -212,7 +214,7 @@ function buildHtmlPage(): string {
         </div>
         <div class="step-banner">
           <div class="field">
-            <label>Final Track Title (exact match with SoundOn metadata)</label>
+            <label for="finalTitleInput">Final Track Title (exact match with SoundOn metadata)</label>
             <input id="finalTitleInput" placeholder="Enter final track title after Flow Music output..." />
           </div>
           <button class="btn-accent" type="button" id="applyTitleBtn">Apply Title & Rebuild</button>
@@ -250,259 +252,291 @@ function buildHtmlPage(): string {
   </div>
 
   <script>
-    const BASE_PROMPT = ${safeBasePrompt};
-    const COVER_RULES = ${safeCoverRules};
-    const STORAGE_KEY = "soundon_offline_history_v1";
+    (function () {
+      const BASE_PROMPT = ${safeBasePrompt};
+      const COVER_RULES = ${safeCoverRules};
+      const STORAGE_KEY = "soundon_offline_history_v2";
+      const NL = String.fromCharCode(10);
 
-    const form = document.getElementById("releaseForm");
-    const presetMode = document.getElementById("presetMode");
-    const customBox = document.getElementById("customPromptBox");
-    const finalTitleInput = document.getElementById("finalTitleInput");
-    const toast = document.getElementById("toast");
+      const form = document.getElementById("releaseForm");
+      const presetMode = document.getElementById("presetMode");
+      const customBox = document.getElementById("customPromptBox");
+      const finalTitleInput = document.getElementById("finalTitleInput");
+      const toast = document.getElementById("toast");
 
-    let currentMeta = null;
-    let currentKit = null;
+      let currentMeta = null;
+      let currentKit = null;
 
-    presetMode.addEventListener("change", () => {
-      customBox.style.display = presetMode.value === "custom" ? "block" : "none";
-    });
-
-    function buildKit(meta) {
-      const artist = (meta.artistName || "").trim();
-      const title = (meta.trackTitle || "").trim() || "Untitled Track";
-      const label = (meta.labelName || "").trim() || "Independent";
-      const genre = (meta.genre || "Instrumental Phonk-Funk").trim();
-      const mood = (meta.mood || "Dark and driven").trim();
-      const bpm = (meta.bpm || "155 BPM (4/4)").trim();
-      const notes = (meta.notes || "").trim();
-
-      let base = BASE_PROMPT;
-      if (meta.presetMode === "custom" && (meta.customBasePrompt || "").trim()) {
-        base = meta.customBasePrompt.trim();
-      } else if (meta.presetMode === "phonk_variants") {
-        base = BASE_PROMPT + "\n\nSub-genre variation: " + genre + " (" + mood + ", " + bpm + ").";
+      function showToast(msg, isError) {
+        toast.textContent = msg;
+        toast.className = isError ? "toast err" : "toast";
       }
 
-      const flowPrompt = [
-        base,
-        "",
-        "Release context: " + artist + " — " + title + " (" + genre + ", " + mood + ", " + bpm + ").",
-        notes ? "Notes: " + notes : "",
-        "Export requirement: audio bitrate must NOT be lower than 128 kbps (320 kbps or WAV master recommended)."
-      ].filter(Boolean).join("\n");
+      presetMode.addEventListener("change", function () {
+        customBox.style.display = presetMode.value === "custom" ? "block" : "none";
+      });
 
-      const refinements = [
-        "Raise or lower BPM slightly (±3–5 BPM) in Flow Music style controls to match cadence.",
-        "Extend total duration to 2:30–3:30 with a longer mid-track break before the final drop.",
-        "Boost low-end clarity and transient punch while keeping instrumental-only arrangement.",
-        "Trim outro tail cleanly for seamless SoundOn distribution."
-      ];
+      function buildKit(meta) {
+        const artist = (meta.artistName || "").trim();
+        const title = (meta.trackTitle || "").trim() || "Untitled Track";
+        const label = (meta.labelName || "").trim() || "Independent";
+        const genre = (meta.genre || "Instrumental Phonk-Funk").trim();
+        const mood = (meta.mood || "Dark and driven").trim();
+        const bpm = (meta.bpm || "155 BPM (4/4)").trim();
+        const notes = (meta.notes || "").trim();
 
-      const textAllowList = label !== "Independent"
-        ? 'ONLY exact metadata text if included: "' + artist + '" and "' + title + '" (label: "' + label + '").'
-        : 'ONLY exact metadata text if included: "' + artist + '" and "' + title + '".';
-
-      const canvaPrompt = [
-        "Create a sharp, high-contrast square album cover in Canva (3000x3000 px, export as .jpg).",
-        "Visual direction: " + mood + " " + genre + " aesthetic tailored for running sessions, bold geometric lighting, dynamic motion grain, zero blur or pixelation.",
-        textAllowList,
-        "Strictly NO extra taglines, NO brand logos, NO social media handles, NO contact info, NO store names, NO ads."
-      ].join("\n");
-
-      const canvaNeg = "extra text, subtitles, watermarks, brand logos, third-party logos, @handles, QR codes, contact info, addresses, ads, blur, low resolution, pixelation, non-square crop";
-
-      const ytTitle = title + " — " + artist + " (" + bpm + " " + genre + " Instrumental)";
-      const ytDesc = [
-        "Original instrumental " + genre + " track by " + artist + " built for running sessions.",
-        "Tempo: " + bpm + " | Mood: " + mood + " | Label: " + label,
-        "Instrumental only — no vocals, no lyrics, no vocal chops, no uncleared samples.",
-        notes ? "Production notes: " + notes : "",
-        "Audio quality target: >= 128 kbps (320 kbps / lossless master)."
-      ].filter(Boolean).join("\n");
-
-      const ytChapters = [
-        "0:00 Intro",
-        "0:20 Main Groove",
-        "1:10 Break & Build",
-        "1:45 Final Drive",
-        "2:35 Clean Ending"
-      ];
-
-      const ytTags = [
-        genre.toLowerCase(),
-        "running music",
-        "instrumental",
-        bpm.toLowerCase(),
-        artist.toLowerCase(),
-        "no vocals",
-        "workout mix"
-      ];
-
-      return {
-        google_flow_music_prompt: flowPrompt,
-        flow_style_refinements: refinements,
-        audio_compliance_notes: "SoundOn Audio Rule: Bitrate must NOT be lower than 128 kbps (recommend 320 kbps MP3/WAV master).",
-        canva_cover_prompt: canvaPrompt,
-        canva_negative_prompt: canvaNeg,
-        cover_compliance_checklist: COVER_RULES,
-        youtube_post: {
-          title: ytTitle,
-          description: ytDesc,
-          chapters: ytChapters,
-          tags: ytTags
+        let base = BASE_PROMPT;
+        if (meta.presetMode === "custom" && (meta.customBasePrompt || "").trim()) {
+          base = meta.customBasePrompt.trim();
+        } else if (meta.presetMode === "phonk_variants") {
+          base = BASE_PROMPT + NL + NL + "Sub-genre variation: " + genre + " (" + mood + ", " + bpm + ").";
         }
-      };
-    }
 
-    function formatYt(yt) {
-      return [
-        "Title: " + (yt.title || ""),
-        "",
-        "Description:",
-        yt.description || "",
-        "",
-        "Chapters:",
-        (yt.chapters || []).join("\n"),
-        "",
-        "Tags: " + (yt.tags || []).join(", ")
-      ].join("\n");
-    }
+        const flowLines = [
+          base,
+          "",
+          "Release context: " + artist + " - " + title + " (" + genre + ", " + mood + ", " + bpm + ").",
+          notes ? "Notes: " + notes : "",
+          "Export requirement: audio bitrate must NOT be lower than 128 kbps (320 kbps or WAV master recommended)."
+        ].filter(Boolean);
 
-    function renderKit(meta, kit) {
-      currentMeta = meta;
-      currentKit = kit;
-      finalTitleInput.value = meta.trackTitle || "";
+        const refinements = [
+          "Raise or lower BPM slightly (+/-3-5 BPM) in Flow Music style controls to match cadence.",
+          "Extend total duration to 2:30-3:30 with a longer mid-track break before the final drop.",
+          "Boost low-end clarity and transient punch while keeping instrumental-only arrangement.",
+          "Trim outro tail cleanly for seamless SoundOn distribution."
+        ];
 
-      document.getElementById("flowPrompt").textContent = kit.google_flow_music_prompt;
-      document.getElementById("flowRefinements").textContent = kit.flow_style_refinements
-        .map((r, i) => (i + 1) + ". " + r).join("\n");
-      document.getElementById("audioNotes").textContent = kit.audio_compliance_notes;
-      document.getElementById("canvaPrompt").textContent = kit.canva_cover_prompt;
-      document.getElementById("canvaNeg").textContent = kit.canva_negative_prompt;
+        const textAllowList = label !== "Independent"
+          ? 'ONLY exact metadata text if included: "' + artist + '" and "' + title + '" (label: "' + label + '").'
+          : 'ONLY exact metadata text if included: "' + artist + '" and "' + title + '".';
 
-      const ul = document.getElementById("checklist");
-      ul.innerHTML = "";
-      kit.cover_compliance_checklist.forEach((item) => {
-        const li = document.createElement("li");
-        li.textContent = item;
-        ul.appendChild(li);
+        const canvaPrompt = [
+          "Create a sharp, high-contrast square album cover in Canva (3000x3000 px, export as .jpg).",
+          "Visual direction: " + mood + " " + genre + " aesthetic tailored for running sessions, bold geometric lighting, dynamic motion grain, zero blur or pixelation.",
+          textAllowList,
+          "Strictly NO extra taglines, NO brand logos, NO social media handles, NO contact info, NO store names, NO ads."
+        ].join(NL);
+
+        const canvaNeg = "extra text, subtitles, watermarks, brand logos, third-party logos, @handles, QR codes, contact info, addresses, ads, blur, low resolution, pixelation, non-square crop";
+
+        const ytTitle = title + " - " + artist + " (" + bpm + " " + genre + " Instrumental)";
+        const ytDesc = [
+          "Original instrumental " + genre + " track by " + artist + " built for running sessions.",
+          "Tempo: " + bpm + " | Mood: " + mood + " | Label: " + label,
+          "Instrumental only - no vocals, no lyrics, no vocal chops, no uncleared samples.",
+          notes ? "Production notes: " + notes : "",
+          "Audio quality target: >= 128 kbps (320 kbps / lossless master)."
+        ].filter(Boolean).join(NL);
+
+        const ytChapters = [
+          "0:00 Intro",
+          "0:20 Main Groove",
+          "1:10 Break & Build",
+          "1:45 Final Drive",
+          "2:35 Clean Ending"
+        ];
+
+        const ytTags = [
+          genre.toLowerCase(),
+          "running music",
+          "instrumental",
+          bpm.toLowerCase(),
+          artist.toLowerCase(),
+          "no vocals",
+          "workout mix"
+        ];
+
+        return {
+          google_flow_music_prompt: flowLines.join(NL),
+          flow_style_refinements: refinements,
+          audio_compliance_notes: "SoundOn Audio Rule: Bitrate must NOT be lower than 128 kbps (recommend 320 kbps MP3/WAV master).",
+          canva_cover_prompt: canvaPrompt,
+          canva_negative_prompt: canvaNeg,
+          cover_compliance_checklist: COVER_RULES,
+          youtube_post: {
+            title: ytTitle,
+            description: ytDesc,
+            chapters: ytChapters,
+            tags: ytTags
+          }
+        };
+      }
+
+      function formatYt(yt) {
+        return [
+          "Title: " + (yt.title || ""),
+          "",
+          "Description:",
+          yt.description || "",
+          "",
+          "Chapters:",
+          (yt.chapters || []).join(NL),
+          "",
+          "Tags: " + (yt.tags || []).join(", ")
+        ].join(NL);
+      }
+
+      function renderKit(meta, kit, shouldScroll) {
+        currentMeta = meta;
+        currentKit = kit;
+        finalTitleInput.value = meta.trackTitle || "";
+
+        document.getElementById("flowPrompt").textContent = kit.google_flow_music_prompt;
+        document.getElementById("flowRefinements").textContent = kit.flow_style_refinements
+          .map(function (r, i) { return (i + 1) + ". " + r; }).join(NL);
+        document.getElementById("audioNotes").textContent = kit.audio_compliance_notes;
+        document.getElementById("canvaPrompt").textContent = kit.canva_cover_prompt;
+        document.getElementById("canvaNeg").textContent = kit.canva_negative_prompt;
+
+        const ul = document.getElementById("checklist");
+        ul.innerHTML = "";
+        kit.cover_compliance_checklist.forEach(function (item) {
+          const li = document.createElement("li");
+          li.textContent = item;
+          ul.appendChild(li);
+        });
+
+        document.getElementById("ytOut").textContent = formatYt(kit.youtube_post);
+        const resultEl = document.getElementById("result");
+        resultEl.style.display = "block";
+        if (shouldScroll) {
+          resultEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }
+
+      function saveHistory(meta, kit) {
+        try {
+          const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+          list.unshift({ id: Date.now(), meta: meta, kit: kit });
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 15)));
+          renderHistory();
+        } catch (_e) {}
+      }
+
+      function renderHistory() {
+        const box = document.getElementById("historyList");
+        let list = [];
+        try {
+          list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+        } catch (_e) {}
+        if (!list.length) {
+          box.innerHTML = "<p style='color:var(--muted);margin:0'>No saved releases yet.</p>";
+          return;
+        }
+        box.innerHTML = "";
+        list.forEach(function (item) {
+          const row = document.createElement("div");
+          row.className = "history-row";
+          const t = item.meta.trackTitle || "Untitled Track";
+          row.innerHTML = "<span><strong>" + t + "</strong> · " + item.meta.artistName + " (" + item.meta.genre + ")</span>";
+          const btn = document.createElement("button");
+          btn.className = "btn-sm";
+          btn.type = "button";
+          btn.textContent = "Load";
+          btn.onclick = function () { renderKit(item.meta, item.kit, true); };
+          row.appendChild(btn);
+          box.appendChild(row);
+        });
+      }
+
+      async function copyText(text, btn) {
+        try {
+          await navigator.clipboard.writeText(text);
+        } catch (_e) {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        const prev = btn.textContent;
+        btn.textContent = "Copied!";
+        setTimeout(function () { btn.textContent = prev; }, 1200);
+      }
+
+      document.addEventListener("click", function (e) {
+        const btn = e.target.closest("[data-copy]");
+        if (!btn) return;
+        const el = document.getElementById(btn.dataset.copy);
+        if (el) copyText(el.textContent || "", btn);
       });
 
-      document.getElementById("ytOut").textContent = formatYt(kit.youtube_post);
-      document.getElementById("result").style.display = "block";
-    }
-
-    function saveHistory(meta, kit) {
-      const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-      list.unshift({ id: Date.now(), meta, kit });
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list.slice(0, 15)));
-      renderHistory();
-    }
-
-    function renderHistory() {
-      const box = document.getElementById("historyList");
-      const list = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-      if (!list.length) {
-        box.innerHTML = "<p style='color:var(--muted);margin:0'>No saved releases yet.</p>";
-        return;
-      }
-      box.innerHTML = "";
-      list.forEach((item) => {
-        const row = document.createElement("div");
-        row.className = "history-row";
-        const t = item.meta.trackTitle || "Untitled Track";
-        row.innerHTML = "<span><strong>" + t + "</strong> · " + item.meta.artistName + " (" + item.meta.genre + ")</span>";
-        const btn = document.createElement("button");
-        btn.className = "btn-sm";
-        btn.type = "button";
-        btn.textContent = "Load";
-        btn.onclick = () => renderKit(item.meta, item.kit);
-        row.appendChild(btn);
-        box.appendChild(row);
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        const meta = Object.fromEntries(new FormData(form).entries());
+        if (!(meta.artistName || "").trim()) {
+          showToast("Artist Name is required before building the release kit.", true);
+          document.getElementById("artistName").focus();
+          return;
+        }
+        if (!(meta.genre || "").trim()) {
+          showToast("Genre is required.", true);
+          document.getElementById("genre").focus();
+          return;
+        }
+        const kit = buildKit(meta);
+        renderKit(meta, kit, true);
+        saveHistory(meta, kit);
+        showToast("Release kit built locally (no API call).", false);
       });
-    }
 
-    async function copyText(text, btn) {
-      try {
-        await navigator.clipboard.writeText(text);
-      } catch {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        ta.remove();
+      document.getElementById("applyTitleBtn").addEventListener("click", function () {
+        if (!currentMeta) {
+          showToast("Generate a release kit first.", true);
+          return;
+        }
+        const updated = Object.assign({}, currentMeta, { trackTitle: finalTitleInput.value.trim() });
+        const kit = buildKit(updated);
+        renderKit(updated, kit, false);
+        saveHistory(updated, kit);
+        showToast("Updated cover prompt & YouTube post with final title.", false);
+      });
+
+      function downloadFile(name, content, mime) {
+        const blob = new Blob([content], { type: mime });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = name;
+        a.click();
+        URL.revokeObjectURL(url);
       }
-      const prev = btn.textContent;
-      btn.textContent = "Copied!";
-      setTimeout(() => (btn.textContent = prev), 1200);
-    }
 
-    document.addEventListener("click", (e) => {
-      const btn = e.target.closest("[data-copy]");
-      if (!btn) return;
-      const el = document.getElementById(btn.dataset.copy);
-      if (el) copyText(el.textContent || "", btn);
-    });
+      document.getElementById("exportJsonBtn").addEventListener("click", function () {
+        if (!currentKit) return;
+        const slug = (currentMeta && currentMeta.trackTitle ? currentMeta.trackTitle : "release")
+          .toLowerCase().replace(/[^a-z0-9]+/g, "-");
+        downloadFile(slug + "-soundon.json", JSON.stringify({ meta: currentMeta, kit: currentKit }, null, 2), "application/json");
+      });
 
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const meta = Object.fromEntries(new FormData(form).entries());
-      const kit = buildKit(meta);
-      renderKit(meta, kit);
-      saveHistory(meta, kit);
-      toast.textContent = "Release kit built locally (no API call).";
-    });
+      document.getElementById("exportTxtBtn").addEventListener("click", function () {
+        if (!currentKit) return;
+        const slug = (currentMeta && currentMeta.trackTitle ? currentMeta.trackTitle : "release")
+          .toLowerCase().replace(/[^a-z0-9]+/g, "-");
+        const txt = [
+          "=== GOOGLE FLOW MUSIC PROMPT ===",
+          currentKit.google_flow_music_prompt,
+          NL + "=== STYLE REFINEMENTS ===",
+          currentKit.flow_style_refinements.join(NL),
+          NL + "=== CANVA COVER PROMPT ===",
+          currentKit.canva_cover_prompt,
+          NL + "=== NEGATIVE PROMPT ===",
+          currentKit.canva_negative_prompt,
+          NL + "=== YOUTUBE POST (EN) ===",
+          formatYt(currentKit.youtube_post)
+        ].join(NL);
+        downloadFile(slug + "-soundon.txt", txt, "text/plain;charset=utf-8");
+      });
 
-    document.getElementById("applyTitleBtn").addEventListener("click", () => {
-      if (!currentMeta) return;
-      const updated = { ...currentMeta, trackTitle: finalTitleInput.value.trim() };
-      const kit = buildKit(updated);
-      renderKit(updated, kit);
-      saveHistory(updated, kit);
-      toast.textContent = "Updated cover prompt & YouTube post with final title.";
-    });
+      document.getElementById("clearHistoryBtn").addEventListener("click", function () {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (_e) {}
+        renderHistory();
+      });
 
-    function downloadFile(name, content, mime) {
-      const blob = new Blob([content], { type: mime });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    document.getElementById("exportJsonBtn").addEventListener("click", () => {
-      if (!currentKit) return;
-      const slug = (currentMeta?.trackTitle || "release").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      downloadFile(slug + "-soundon.json", JSON.stringify({ meta: currentMeta, kit: currentKit }, null, 2), "application/json");
-    });
-
-    document.getElementById("exportTxtBtn").addEventListener("click", () => {
-      if (!currentKit) return;
-      const slug = (currentMeta?.trackTitle || "release").toLowerCase().replace(/[^a-z0-9]+/g, "-");
-      const txt = [
-        "=== GOOGLE FLOW MUSIC PROMPT ===",
-        currentKit.google_flow_music_prompt,
-        "\n=== STYLE REFINEMENTS ===",
-        currentKit.flow_style_refinements.join("\n"),
-        "\n=== CANVA COVER PROMPT ===",
-        currentKit.canva_cover_prompt,
-        "\n=== NEGATIVE PROMPT ===",
-        currentKit.canva_negative_prompt,
-        "\n=== YOUTUBE POST (EN) ===",
-        formatYt(currentKit.youtube_post)
-      ].join("\n");
-      downloadFile(slug + "-soundon.txt", txt, "text/plain;charset=utf-8");
-    });
-
-    document.getElementById("clearHistoryBtn").addEventListener("click", () => {
-      localStorage.removeItem(STORAGE_KEY);
       renderHistory();
-    });
-
-    renderHistory();
+    })();
   </script>
 </body>
 </html>`;
